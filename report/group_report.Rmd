@@ -1,0 +1,244 @@
+---
+title: "Somatic variant calling in HCC1395 (chr6, chr17)"
+subtitle: "Cancer Genomics practicals - Group #6"
+author: "Andy Mucyo Nkunzimana, Andri Levi Widmer, Rohit Mohan Bharatia"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: hide
+    number_sections: true
+params:
+  root: ".."                       # repository root, relative to this file
+  cancer_genes: "/data/courses/cancergenomics/2026/VEP/cancerGeneList.txt"
+  mutsig_dir: "results/annotation/signatures"
+---
+
+```{r setup, message=FALSE, warning=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE, fig.width = 8, fig.height = 4.5)
+knitr::opts_knit$set(root.dir = normalizePath(params$root))
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(data.table)
+theme_set(theme_bw())
+
+SAMPLES <- c("normal", "tumor")
+p <- function(...) file.path(...)          # paths are relative to the repo root
+
+missing_note <- function(path) {
+  cat(sprintf("*Output not found: `%s` - run the corresponding Snakemake rule first.*\n\n", path))
+}
+
+# Picard/GATK metrics files: the table follows the "## METRICS CLASS" line
+read_picard <- function(path) {
+  lines <- readLines(path)
+  start <- grep("^## METRICS CLASS", lines) + 1
+  block <- lines[start:length(lines)]
+  block <- block[seq_len(which(block == "")[1] - 1)]
+  fread(text = paste(block, collapse = "\n"), sep = "\t")
+}
+
+# samtools flagstat -> a few key numbers
+read_flagstat <- function(path) {
+  x <- readLines(path)
+  num <- function(pattern) as.numeric(sub(" .*", "", grep(pattern, x, value = TRUE)[1]))
+  tibble(
+    total            = num("in total"),
+    mapped           = num(" mapped \\("),
+    properly_paired  = num("properly paired"),
+    duplicates       = num(" duplicates")
+  )
+}
+
+# VEP tab output (handles the "Extra" key=value column)
+read_vep <- function(path) {
+  lines <- readLines(path)
+  lines <- lines[!startsWith(lines, "##")]
+  lines[1] <- sub("^#", "", lines[1])
+  df <- fread(text = paste(lines, collapse = "\n"), sep = "\t", quote = "",
+              na.strings = "-", colClasses = "character")
+  if ("Extra" %in% names(df)) {
+    get_key <- function(key) {
+      v <- regmatches(df$Extra, regexpr(paste0("(^|;)", key, "=[^;]*"), df$Extra))
+      out <- rep(NA_character_, nrow(df))
+      out[grepl(paste0("(^|;)", key, "="), df$Extra)] <- sub(".*=", "", v)
+      out
+    }
+    for (k in c("IMPACT", "SYMBOL", "VARIANT_CLASS", "BIOTYPE", "SIFT", "PolyPhen", "ClinVar_CLNSIG"))
+      if (!k %in% names(df)) df[[k]] <- get_key(k)
+  }
+  as_tibble(df)
+}
+
+pct <- function(x) sprintf("%.1f%%", 100 * x)
+```
+
+# Introduction
+
+We analyzed whole-exome sequencing data of the breast cancer cell line HCC1395 and its matched normal
+(HCC1395BL), restricted to chromosomes 6 and 17. The aim was to build a reproducible Snakemake workflow
+from raw reads to annotated and prioritized somatic variants, and to evaluate data quality at each step.
+
+# Methods
+
+The workflow is implemented in Snakemake with SLURM execution on the IBU cluster (UniBE) and one
+conda environment per tool group (`envs/`). Reference: GRCh38 (course-provided).
+
+| Step | Rule(s) | Tool (version) |
+|---|---|---|
+| Read QC and trimming | `fastqc`, `fastp`, `multiqc` | FastQC 0.12.1, fastp 0.24.1, MultiQC 1.33 |
+| Alignment | `bwa_mem2_align`, `sort_bam`, `index_bam`, `flagstat` | bwa-mem2 2.2.1, samtools |
+| BAM processing | `MarkDuplicate`, `CollectMultipleMetrics`, `BQSR`, `Apply_BQSR` | GATK 4.6.1.0 |
+| BAM QC | `bam_header`, `flagstat_bqsr`, `collect_hs_metrics`, `multiqc_bam` | samtools, GATK 4.6.1.0, MultiQC |
+| Somatic calling | `mutect2`, `filter_mutect_calls`, `pass_variants` | GATK Mutect2 / FilterMutectCalls 4.6.1.0, bcftools |
+| Annotation | `vep_annotate`, `vep_filter`, `vep_summary`, `vep_plots` | Ensembl VEP 116 (+ ClinVar), filter_vep, R/ggplot2 |
+| Mutational signatures | `mutational_signatures` | MutationalPatterns, COSMIC v3.2 (default + strict fit) |
+
+Mutect2 was run in tumor-normal mode with the gnomAD germline resource and the 1000G panel of normals,
+restricted to the exome target intervals. Mutect2 used the course-provided recalibrated BAMs; our own
+BQSR BAMs were used for QC. Variants were annotated with VEP (`--everything`) and ClinVar
+(CLNSIG, CLNREVSTAT, CLNDN), then filtered to keep variants with HIGH/MODERATE impact, a deleterious
+SIFT or probably damaging PolyPhen prediction, or a pathogenic ClinVar entry.
+
+# Results
+
+## Read and alignment quality
+
+```{r flagstat, results="asis"}
+fs_files <- p("results/bam_qc/flagstat", paste0(SAMPLES, ".bqsr.flagstat.txt"))
+if (all(file.exists(fs_files))) {
+  fs <- bind_rows(lapply(fs_files, read_flagstat)) %>%
+    mutate(sample = SAMPLES, .before = 1) %>%
+    mutate(`mapped (%)` = pct(mapped / total),
+           `properly paired (%)` = pct(properly_paired / total),
+           `duplicates (%)` = pct(duplicates / total)) %>%
+    mutate(total = format(total, big.mark = "'", scientific = FALSE)) %>%
+    select(sample, total, `mapped (%)`, `properly paired (%)`, `duplicates (%)`)
+  print(knitr::kable(fs,
+                     caption = "samtools flagstat on the recalibrated BAMs"))
+} else missing_note("results/bam_qc/flagstat/")
+```
+
+```{r hsmetrics, results="asis"}
+hs_files <- p("results/bam_qc/hs_metrics", paste0(SAMPLES, ".bqsr.hs_metrics.txt"))
+if (all(file.exists(hs_files))) {
+  hs <- bind_rows(lapply(hs_files, read_picard)) %>%
+    mutate(sample = SAMPLES, .before = 1) %>%
+    transmute(sample,
+              `mean target coverage` = round(MEAN_TARGET_COVERAGE, 1),
+              `on-target (%)` = pct(PCT_SELECTED_BASES),
+              `bases >= 20x (%)` = pct(PCT_TARGET_BASES_20X),
+              `bases >= 30x (%)` = pct(PCT_TARGET_BASES_30X),
+              `fold enrichment` = round(FOLD_ENRICHMENT, 1))
+  print(knitr::kable(hs, caption = "Exome capture metrics (GATK CollectHsMetrics)"))
+} else missing_note("results/bam_qc/hs_metrics/")
+```
+
+The full QC report (FastQC, fastp, duplicates, alignment and capture metrics) is in
+`results/bam_qc/multiqc/multiqc_report.html`.
+
+**TODO (Andy):** 2-3 sentences on data quality (coverage of tumor vs normal, duplicate rate, anything unusual).
+
+## Somatic variant calls
+
+```{r filters, results="asis"}
+f <- p("results/variants/filter_summary.txt")
+if (file.exists(f)) {
+  filt <- fread(cmd = paste("awk '{print $1\"\\t\"$2}'", shQuote(f)),
+                col.names = c("n", "FILTER")) %>% arrange(desc(n))
+  n_pass <- sum(filt$n[filt$FILTER == "PASS"])
+  cat(sprintf("Mutect2 reported **%s** candidate sites, of which **%s** (%s) passed all filters.\n\n",
+              format(sum(filt$n), big.mark = "'"), format(n_pass, big.mark = "'"),
+              pct(n_pass / sum(filt$n))))
+  # a site can fail several filters (e.g. "weak_evidence;germline"), so split for the plot
+  filt_long <- filt %>% separate_rows(FILTER, sep = ";") %>%
+    group_by(FILTER) %>% summarise(n = sum(n))
+  print(ggplot(filt_long, aes(n, reorder(FILTER, n), fill = FILTER == "PASS")) +
+          geom_col(show.legend = FALSE) +
+          scale_fill_manual(values = c("grey60", "steelblue")) +
+          labs(x = "Sites", y = NULL, title = "FilterMutectCalls: FILTER reasons"))
+} else missing_note("results/variants/filter_summary.txt")
+```
+
+**TODO (Rohit):** interpret the main filter reasons (e.g. what `weak_evidence`, `germline`,
+`normal_artifact` mean and why they dominate).
+
+## Functional annotation
+
+```{r vep, results="asis"}
+ann_f  <- p("results/annotation/chr6chr17_mutect2_annotated_with_clinVar.txt")
+filt_f <- p("results/annotation/chr6chr17_mutect2_annotated_with_clinVar_filtered.txt")
+if (file.exists(ann_f) && file.exists(filt_f)) {
+  ann  <- read_vep(ann_f)
+  filt <- read_vep(filt_f)
+  cat(sprintf(paste0("VEP annotated **%d** PASS variants (%d variant-transcript lines). ",
+                     "After filtering, **%d** variants in **%d** genes remain.\n\n"),
+              n_distinct(ann$Uploaded_variation), nrow(ann),
+              n_distinct(filt$Uploaded_variation), n_distinct(na.omit(filt$SYMBOL))))
+} else missing_note("results/annotation/")
+```
+
+```{r vep-plots, out.width="49%", fig.show="hold", results="asis"}
+plots <- p("results/annotation/plots",
+           c("01_consequences.png", "03_consequences_by_impact.png",
+             "05_variant_classes.png", "04_consequences_by_impact_chr.png"))
+if (all(file.exists(plots))) knitr::include_graphics(normalizePath(plots)) else
+  missing_note("results/annotation/plots/")
+```
+
+## Candidate driver variants
+
+```{r candidates, results="asis"}
+if (exists("filt") && file.exists(params$cancer_genes)) {
+  cg <- fread(params$cancer_genes)
+  gene_col <- if ("Hugo Symbol" %in% names(cg)) "Hugo Symbol" else names(cg)[1]
+  hits <- filt %>%
+    filter(SYMBOL %in% cg[[gene_col]], IMPACT %in% c("HIGH", "MODERATE")) %>%
+    distinct(Uploaded_variation, .keep_all = TRUE) %>%
+    select(any_of(c("SYMBOL", "Location", "Consequence", "IMPACT", "Amino_acids",
+                    "SIFT", "PolyPhen", "ClinVar_CLNSIG"))) %>%
+    arrange(IMPACT, SYMBOL)
+  cat(sprintf("%d HIGH/MODERATE filtered variants fall in known cancer genes:\n\n", nrow(hits)))
+  print(knitr::kable(hits))
+} else missing_note(params$cancer_genes)
+```
+
+**TODO (Andri):** pick the top 3 and justify them biologically (tumor suppressor vs oncogene,
+known hotspot, ClinVar evidence, relevance for breast cancer, e.g. *TP53* on chr17).
+
+## Mutational signatures
+
+```{r mutsig, out.width="80%", results="asis"}
+ms_dir <- p(params$mutsig_dir)
+ms_png <- if (dir.exists(ms_dir)) list.files(ms_dir, "\\.png$", full.names = TRUE, recursive = TRUE) else character()
+if (length(ms_png) > 0) knitr::include_graphics(normalizePath(ms_png)) else
+  missing_note(params$mutsig_dir)
+```
+
+**TODO:** describe the SBS96 profile and the best-matching COSMIC signatures (e.g. APOBEC SBS2/SBS13
+would fit a breast cancer line).
+
+# Discussion
+
+**TODO:** short critical evaluation, e.g.
+
+- Only chr6 and chr17 and exome targets were analyzed, so genome-wide conclusions are not possible.
+- Mutect2 ran on the course BAMs, not our own BQSR BAMs; comparing both would test reproducibility.
+- Filtering by predicted impact favors coding variants; non-coding drivers are missed.
+- Purity/ploidy of the cell line affects VAFs and sensitivity.
+
+# Contributions
+
+| Member | Contribution |
+|---|---|
+| Rohit Mohan Bharatia | Alignment, BAM processing, bcftools PASS filtering |
+| Andy Mucyo Nkunzimana | BQSR, reference indexing, BAM QC |
+| Andri Levi Widmer | Mutect2 / FilterMutectCalls, VEP annotation, filtering, plots, prioritization |
+
+Code: <https://github.com/RohitBharatia/Cancer_genomics>
+
+```{r session, echo=FALSE}
+cat(R.version.string)
+```

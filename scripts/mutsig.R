@@ -52,13 +52,14 @@ fit_strict  <- fit_to_signatures_strict(mut_mat, signatures,
 to_pct <- function(contribution) 100 * contribution[, 1] / sum(contribution[, 1])
 
 contrib <- tibble(
-  signature   = rownames(signatures),
-  default_pct = to_pct(fit_default$contribution)[rownames(signatures)],
-  strict_pct  = to_pct(fit_strict$contribution)[rownames(signatures)]
+  signature   = colnames(signatures),
+  default_pct = to_pct(fit_default$contribution)[colnames(signatures)],
+  strict_pct  = to_pct(fit_strict$contribution)[colnames(signatures)]
 ) %>%
   mutate(across(ends_with("_pct"), ~ replace_na(.x, 0))) %>%
   filter(default_pct > 0 | strict_pct > 0) %>%
   arrange(desc(strict_pct), desc(default_pct))
+stopifnot("No signature with contribution > 0 - check signature names" = nrow(contrib) > 0)
 write_tsv(contrib, out[["contrib_tsv"]])
 
 cos_rec <- function(fit) cos_sim_matrix(mut_mat, fit$reconstructed)[1, 1]

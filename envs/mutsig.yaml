@@ -1,0 +1,10 @@
+name: mutsig
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - r-base=4.4
+  - r-tidyverse
+  - bioconductor-mutationalpatterns
+  - bioconductor-bsgenome.hsapiens.ucsc.hg38
+  - bioconductor-bsgenome.hsapiens.ucsc.hg19

@@ -205,8 +205,7 @@ if (exists("filt") && file.exists(params$cancer_genes)) {
 } else missing_note(params$cancer_genes)
 ```
 
-**TODO (Andri):** pick the top 3 and justify them biologically (tumor suppressor vs oncogene,
-known hotspot, ClinVar evidence, relevance for breast cancer, e.g. *TP53* on chr17).
+Three of the 49 filtered variants are located in known cancer genes and were considered as candidate driver variants. All three are missense variants with a moderate predicted impact. The *ARID1B* variant is predicted to be deleterious with low confidence by SIFT and possibly damaging by PolyPhen. The *POLH* variant is predicted to be tolerated by SIFT and benign by PolyPhen. ClinVar reports an uncertain significance for both variants. The *TP53* variant corresponds to p.Arg175His (R175H). It is predicted to be tolerated by SIFT, and no PolyPhen prediction is available for the canonical transcript. It is the only one of the three variants that ClinVar classifies as pathogenic.
 
 ## Mutational signatures
 
@@ -222,20 +221,20 @@ would fit a breast cancer line).
 
 # Discussion
 
-**TODO:** short critical evaluation, e.g.
+Among the three found candidates, *TP53* R175H is the most likely driver mutation. *TP53* is a tumor suppressor gene, and R175H is its most frequent hotspot mutation in human cancer. The affected amino acid is located at the zinc-binding site of p53, and its substitution changes the protein structure
+and disrupts DNA binding (Chiang et al., 2021). The variant is also a known homozygous mutation of HCC1395, a triple-negative breast cancer cell line (Cellosaurus, CVCL_1249). The SIFT prediction does not support a damaging effect, but it is outweighed by the clinical and functional evidence. The role of the *ARID1B* variant remains unclear. *ARID1B* encodes a subunit of the SWI/SNF chromatin remodeling complex, and ARID1 proteins have been described as tumor suppressors. However, most mutations in ARID1 genes are nonsense, frameshift or insertion/deletion mutations that lead to a loss of the protein (Odnokoz et al., 2021), whereas this variant only changes a single amino acid. The *POLH* variant is more likely a passenger mutation. *POLH* encodes the DNA polymerase eta, and inherited loss of this gene causes a variant form of xeroderma pigmentosum with an increased risk of skin cancer (Bedaiwi et al., 2024). A role in breast cancer is not evident from this, and neither SIFT
+nor PolyPhen predicts a damaging effect. This shows that the presence of a variant in a known cancer gene alone is not sufficient to classify it as a driver.
 
-- Only chr6 and chr17 and exome targets were analyzed, so genome-wide conclusions are not possible.
-- Mutect2 ran on the course BAMs, not our own BQSR BAMs; comparing both would test reproducibility.
-- Filtering by predicted impact favors coding variants; non-coding drivers are missed.
-- Purity/ploidy of the cell line affects VAFs and sensitivity.
+This analysis has several limitations. First, only the exome target regions of chromosomes 6 and 17 were analyzed. The results therefore do not allow conclusions about the whole genome. Second, variants were filtered by their predicted impact. This approach favors coding variants, and potential driver mutations in non-coding regions may have been missed. Third, copy number was not estimated. The purity of a cell line is expected to be close to 100%, but copy-number changes can still shift the variant allele frequency (VAF). A low VAF is therefore not sufficient evidence that a mutation is subclonal. In addition, variants with a low VAF are supported by fewer reads and are more likely to be missed by Mutect2.
 
-# Contributions
+# References
 
-| Member | Contribution |
-|---|---|
-| Rohit Mohan Bharatia | Alignment, BAM processing, bcftools PASS filtering |
-| Andy Mucyo Nkunzimana | BQSR, reference indexing, BAM QC |
-| Andri Levi Widmer | Mutect2 / FilterMutectCalls, VEP annotation, filtering, plots, prioritization |
+Bedaiwi, Salma, Anam Usmani, and Michael P. Carty. “Canonical and Non-Canonical Roles of Human DNA Polymerase η.” Genes 15, no. 10 (2024): 1271. https://doi.org/10.3390/genes15101271.
+
+Chiang, Yen-Ting, Yi-Chung Chien, Yu-Heng Lin, Hui-Hsuan Wu, Dung-Fang Lee, and Yung-Luen Yu. “The Function of the Mutant P53-R175H in Cancer.” Cancers 13, no. 16 (2021): 4088. https://doi.org/10.3390/cancers13164088.
+
+Odnokoz, Olena, Cindy Wavelet-Vermuse, Shelby L. Hophan, Serdar Bulun, and Yong Wan. “ARID1 Proteins: From Transcriptional and Post-Translational Regulation to Carcinogenesis and Potential Therapeutics.” Epigenomics 13, no. 10 (2021): 809–23. https://doi.org/10.2217/epi-2020-0414.
+
 
 Code: <https://github.com/RohitBharatia/Cancer_genomics>
 

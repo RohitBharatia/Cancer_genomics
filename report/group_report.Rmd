@@ -18,6 +18,7 @@ params:
 ```{r setup, message=FALSE, warning=FALSE}
 knitr::opts_chunk$set(message = FALSE, warning = FALSE, fig.width = 8, fig.height = 4.5)
 knitr::opts_knit$set(root.dir = normalizePath(params$root))
+options(knitr.graphics.rel_path = FALSE)  # keep absolute image paths (root.dir = repo root)
 library(dplyr)
 library(tidyr)
 library(ggplot2)
@@ -37,7 +38,7 @@ read_picard <- function(path) {
   start <- grep("^## METRICS CLASS", lines) + 1
   block <- lines[start:length(lines)]
   block <- block[seq_len(which(block == "")[1] - 1)]
-  fread(text = paste(block, collapse = "\n"), sep = "\t")
+  fread(text = paste(block, collapse = "\n"), sep = "\t", integer64 = "numeric")
 }
 
 # samtools flagstat -> a few key numbers
@@ -139,7 +140,7 @@ if (all(file.exists(hs_files))) {
 The full QC report (FastQC, fastp, duplicates, alignment and capture metrics) is in
 `results/bam_qc/multiqc/multiqc_report.html`.
 
-**TODO (Andy):** 2-3 sentences on data quality (coverage of tumor vs normal, duplicate rate, anything unusual).
+Both samples are of high and comparable quality: virtually all reads mapped (100.0%), 98.6% (normal) and 98.8% (tumor) were properly paired, and duplicate rates were low (10.6% and 10.8%). The tumor library was sequenced deeper than the matched normal, with a mean target coverage of 111.5x versus 82.1x (median 93x versus 70x) and 90.9% versus 87.4% of target bases covered at least 20x, as desired for the sample from which somatic variants are called. With roughly 90% of selected bases on target and a fold enrichment above 260x in both libraries, the exome capture was specific, and no anomaly was observed that would compromise downstream variant calling.
 
 ## Somatic variant calls
 
@@ -239,8 +240,7 @@ if (length(ms_png) > 0) knitr::include_graphics(normalizePath(ms_png)) else
   missing_note(params$mutsig_dir)
 ```
 
-**TODO:** describe the SBS96 profile and the best-matching COSMIC signatures (e.g. APOBEC SBS2/SBS13
-would fit a breast cancer line).
+Because the HCC1395 analysis is restricted to the exome target regions of chromosomes 6 and 17 and therefore yields too few somatic SNVs for a reliable fit, mutational signatures were analysed on AD2881, the whole-genome head and neck cancer sample from the signature exercise (3,992 SNVs). Its SBS96 profile is dominated by C>T transitions (34.2%), with the strongest peak at NpCpG contexts as expected from spontaneous deamination of methylated cytosine, followed by T>C transitions (24.3%). A strict COSMIC v3.2 refit attributes the profile mainly to the clock-like signatures SBS40 (32.8%) and SBS5 (20.9%), with a further contribution of SBS26 (11.0%), a signature associated with defective mismatch repair; the reconstruction reproduces the observed profile with a cosine similarity of 0.98. In contrast, the default fit spreads the contribution over 33 signatures of which only SBS5 exceeds 10%, at a marginally higher cosine similarity (0.986), which illustrates why the more parsimonious strict refit is preferred for interpretation. No substantial APOBEC activity was detected, despite APOBEC signatures being common in both head and neck and breast cancers: SBS2 and SBS13 each contributed less than 2% in the default fit and neither survived the strict refit. Across 100 bootstrap resamples, the individual weights of SBS5 and SBS40 varied strongly, with each signature dropping to zero in a substantial fraction of resamples, reflecting that these flat, clock-like signatures are difficult to separate by refitting, whereas SBS26 remained a stable minor contribution (9.2% ± 3.3%).
 
 # Discussion
 

@@ -162,8 +162,31 @@ if (file.exists(f)) {
 } else missing_note("results/variants/filter_summary.txt")
 ```
 
-**TODO (Rohit):** interpret the main filter reasons (e.g. what `weak_evidence`, `germline`,
-`normal_artifact` mean and why they dominate).
+
+Interpretation of filter reasons
+
+Somatic SNVs and indels were called with GATK Mutect2 using the tumor sample, its matched normal, a germline resource and a panel of normals, then filtered with FilterMutectCalls. In total, 133 variants passed. Rejected variants carried 838 filter labels, and one variant can carry several.
+
+| Filter | Labels | Share of rejection labels |
+|---|---:|---:|
+| `normal_artifact` | 211 | 25.2% |
+| `weak_evidence` | 141 | 16.8% |
+| `strand_bias` | 138 | 16.5% |
+| `panel_of_normals` | 76 | 9.1% |
+| `clustered_events` | 63 | 7.5% |
+| `germline` | 23 | 2.7% |
+| Other (`haplotype`, `slippage`, `multiallelic`, `base_qual`, `map_qual`, `fragment`) | 186 | 22.2% |
+
+The three most frequent filters account for 58.5% of rejection labels.
+
+normal_artifact means the matched normal also shows evidence for the alternate allele, in a pattern suggesting an artifact. Possible causes include mapping errors, systematic sequencing errors and tumor cells contaminating the normal sample. These counts alone cannot distinguish between them.
+
+weak_evidence means the data do not sufficiently support a somatic variant, typically because of few alternate reads, a low allele fraction or low depth. Some rejected candidates may be real subclonal variants.
+
+strand_bias means the reads supporting the alternate allele come disproportionately from one strand orientation. This pattern often indicates a sequencing or library preparation artifact.
+
+germline means the variant is more likely inherited than somatic. Its low count may partly reflect that Mutect2 omits many obvious germline sites before filtering.
+
 
 ## Functional annotation
 
